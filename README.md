@@ -1,1 +1,1 @@
-# AppTamer
+# AppTamer boost
