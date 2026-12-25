@@ -1,1 +1,3 @@
 # AppTamer boost
+
+fps
