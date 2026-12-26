@@ -823,6 +823,7 @@ object Engine {
 
     // App woke up again: restart its countdown from 0; after MAX_ESCAPES give up.
     private suspend fun handleEscape(a: ManagedApp) {
+        Advanced.onWake(a.pkg)
         if (prefs.value.relentless && a.pkg in relGroup()) { handleRelentless(a); return }
         val n = a.escapes + 1
         if (n > MAX_ESCAPES) { giveUp(a); return }
@@ -1213,6 +1214,7 @@ object Engine {
         scope.launch {
             mutex.withLock {
                 if (shz.value == ShzState.READY) apps.value.forEach { restoreApp(it.pkg) }
+                Advanced.resetAll()
                 apps.value = emptyList()
                 saveApps()
                 log("", "", "restore")
@@ -2152,6 +2154,7 @@ fun LogsScreen() {
                 TextButton({ Engine.clearLogs() }) { Text(t("clear"), color = Red) }
             }
         }
+        item { AdvancedSection() }
         item {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card).padding(14.dp)) {
                 Text(t("stats"), fontWeight = FontWeight.SemiBold)
@@ -2422,7 +2425,7 @@ fun ProfilesDialog(onDismiss: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(pr.name, fontWeight = FontWeight.SemiBold)
-                            Text("${pr.apps.size} apps", color = Muted, fontSize = 12.sp)
+                            Text("${pr.apps.size} " + t("apps"), color = Muted, fontSize = 12.sp)
                         }
                         TextButton({ Engine.applyProfile(pr); toast(ctx, tr(Engine.lang, "done")); onDismiss() }) { Text(t("apply")) }
                         IconButton({ Engine.deleteProfile(pr.name) }) { Icon(Icons.Default.Delete, null, tint = Red) }
