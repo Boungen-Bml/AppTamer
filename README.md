@@ -2,7 +2,7 @@
 
 **Keep background apps under control. No root, no ads, no internet permission.**
 
-AppTamer uses [Shizuku](https://shizuku.rikka.app/) to limit apps that keep running in the background.
+AppTamer uses [Shizuku](https://github.com/thedjchi/Shizuku/releases) to limit apps that keep running in the background.
 
 ### [⬇️ Download the latest APK](https://github.com/Boungen-Bml/AppTamer/releases/latest)
 
