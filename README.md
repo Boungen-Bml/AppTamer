@@ -1,3 +1,11 @@
+
+<img width="720" height="1600" alt="Screenshot_2026-12-27-15-35-03-74" src="https://github.com/user-attachments/assets/c4973501-e585-4b15-be2e-808d57145f03" />
+
+<img width="720" height="1600" alt="Screenshot_2026-12-27-15-35-13-52" src="https://github.com/user-attachments/assets/09a951d3-e7f3-4c74-a503-687d806230c6" />
+
+<img width="720" height="1600" alt="Screenshot_2026-12-27-15-33-22-30" src="https://github.com/user-attachments/assets/05dcfaf8-f013-4819-ac37-c6c127b1dafb" />
+
+
 # AppTamer 🤖
 
 **Keep background apps under control. No root, no ads, no internet permission.**
