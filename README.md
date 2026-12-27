@@ -29,3 +29,8 @@ Android 10 or newer, with Shizuku installed and running.
 
 ## Feedback
 Found a bug? Please [open an issue](https://github.com/Boungen-Bml/AppTamer/issues) with your phone model and Android version.
+
+If you're not sure, you can download our file, go to this website, upload it, and scan it yourself. It's completely virus-free.
+
+VirusTotal
+https://www.virustotal.com/gui/home/upload
