@@ -24,7 +24,7 @@ Android 10 or newer, with Shizuku installed and running.
 - Controlled apps may stop receiving notifications, calls or alarms.
 - Do not add banking, OTP, alarm or important messaging apps.
 - Some apps can still wake up again. Results depend on your phone.
-- **Before deleting or updating:** start Shizuku, then tap **Settings → Restore All**.
+- **Before deleting or updating AppTamer:** open the **Shizuku** app and start it, then open the **AppTamer** app and tap **Settings → Restore All**.
 
 ## Feedback
 Found a bug? Please [open an issue](https://github.com/Boungen-Bml/AppTamer/issues) with your phone model and Android version.
