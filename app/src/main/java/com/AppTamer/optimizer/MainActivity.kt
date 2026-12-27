@@ -93,7 +93,6 @@ enum class Lang(val code: String, val native: String) {
 enum class Mode(val key: String) { GENTLE("gentle"), BALANCED("balanced"), EXTREME("extreme") }
 enum class AppState { RUNNING, SLEEPING, SYNCING, UNMANAGEABLE }
 enum class ShzState { OFF, NO_PERM, READY }
-enum class ExtState { NORMAL, FROZEN, SUSPENDED, HIDDEN }
 
 const val MAX_ESCAPES = 2
 const val REL_MAX_ROUNDS = 10   // unlimited-rounds mode: total wake-ups before it reports and switches off
@@ -370,11 +369,6 @@ private val STR_C: Map<String, List<String>> = mapOf(
     "ram_lim" to s("RAM %s / %s MB", "RAM %s / %s MB", "RAM %s / %s MB", "RAM %s / %s MB", "RAM %s / %s MB", "RAM %s / %s MB", "RAM %s / %s MB"),
     "sync_left" to s("Syncing, %s left", "กำลังซิงค์ เหลือ %s", "सिंक हो रहा, %s शेष", "Menyinkron, sisa %s", "مزامنة، متبقٍ %s", "Đang đồng bộ, còn %s", "সিঙ্ক চলছে, %s বাকি"),
     "st_ctrl" to s("Controlled", "ถูกควบคุมแล้ว", "नियंत्रित", "Terkendali", "تحت التحكم", "Đã kiểm soát", "নিয়ন্ত্রিত"),
-    "ext_frozen" to s("Frozen", "แช่แข็ง", "फ्रीज़", "Dibekukan", "مُجمَّد", "Đóng băng", "ফ্রিজড"),
-    "ext_susp" to s("Suspended", "ถูกระงับ", "निलंबित", "Ditangguhkan", "موقوف", "Bị đình chỉ", "স্থগিত"),
-    "ext_hidden" to s("Hidden", "ซ่อนอยู่", "छिपा हुआ", "Tersembunyi", "مخفي", "Bị ẩn", "লুকানো"),
-    "m_unfreeze" to s("Restore from freeze", "คืนค่าการแช่แข็ง", "फ्रीज़ से बहाल करें", "Pulihkan dari pembekuan", "استعادة من التجميد", "Khôi phục khỏi đóng băng", "ফ্রিজ থেকে ফেরান"),
-    "f_frozen" to s("Frozen / hidden", "แช่แข็ง/ซ่อน", "फ्रीज़/छिपे", "Dibekukan/tersembunyi", "مجمّد/مخفي", "Đóng băng/ẩn", "ফ্রিজ/লুকানো"),
     "lg_unfreeze" to s("Restored from freeze", "คืนค่าการแช่แข็งแล้ว", "फ्रीज़ से बहाल", "Dipulihkan dari pembekuan", "استُعيد من التجميد", "Đã khôi phục khỏi đóng băng", "ফ্রিজ থেকে ফেরানো হয়েছে"),
     "lg_newstop" to s("Force stopped new app", "บังคับหยุดแอปใหม่แล้ว", "नए ऐप को फ़ोर्स स्टॉप किया", "Aplikasi baru dipaksa berhenti", "تم إيقاف التطبيق الجديد إجباريًا", "Đã buộc dừng ứng dụng mới", "নতুন অ্যাপ ফোর্স স্টপ হয়েছে"),
     "new_q" to s("Is this an app you just downloaded? Force stop it now?", "นี่คือแอปที่คุณดาวน์โหลดใช่ไหม ต้องการบังคับหยุดตอนนี้หรือไม่", "क्या यह वही ऐप है जो आपने अभी डाउनलोड किया? अभी फ़ोर्स स्टॉप करें?", "Apakah ini aplikasi yang baru Anda unduh? Paksa berhenti sekarang?", "هل هذا تطبيق قمت بتنزيله للتو؟ هل تريد إيقافه إجباريًا الآن؟", "Đây có phải ứng dụng bạn vừa tải? Buộc dừng ngay bây giờ?", "এটি কি আপনার এইমাত্র ডাউনলোড করা অ্যাপ? এখনই ফোর্স স্টপ করবেন?"),
@@ -450,6 +444,9 @@ object Store {
     fun loadLogs(): List<LogEntry> = sp.getString("logs", null)
         ?.let { runCatching { JSONArray(it).objs().map { o -> LogEntry.fromJson(o) } }.getOrNull() } ?: emptyList()
     fun saveLogs(l: List<LogEntry>) = sp.edit().putString("logs", JSONArray(l.map { it.toJson() }).toString()).apply()
+
+    fun loadExtreme(): Set<String> = sp.getStringSet("extreme", emptySet())!!.toSet()
+    fun saveExtreme(v: Set<String>) = sp.edit().putStringSet("extreme", v).apply()
 
     fun loadProfiles(): List<Profile> = sp.getString("profiles", null)
         ?.let { runCatching { JSONArray(it).objs().map { o -> Profile.fromJson(o) } }.getOrNull() } ?: emptyList()
@@ -587,11 +584,9 @@ object Engine {
     val profiles = MutableStateFlow<List<Profile>>(emptyList())
     val shz = MutableStateFlow(ShzState.OFF)
     val fgPkg = MutableStateFlow<String?>(null)
-    val ext = MutableStateFlow<Map<String, ExtState>>(emptyMap())
     val pendingAdd = MutableStateFlow<String?>(null)
     @Volatile var serviceUp = false
     var repostHook: (() -> Unit)? = null
-    private var lastExt = 0L
     val lang: Lang get() = prefs.value.lang
 
     private val mutex = Mutex()
@@ -746,7 +741,7 @@ object Engine {
         if ((a.appliedMode ?: mode) == Mode.GENTLE && !(prefs.value.relentless && a.wakes >= REL_FORCE_AT)) {
             val o = Sh.run("am get-standby-bucket ${a.pkg}").out
             val n = Regex("""\d+""").find(o)?.value?.toIntOrNull()
-            n != null && n < 45
+            n != null && n < 40
         } else isAlive(a.pkg)
 
     private fun battery(): Pair<Int, Boolean> {
@@ -789,6 +784,8 @@ object Engine {
             )
         }
         var ok = true
+        if (mode == Mode.EXTREME) Store.saveExtreme(Store.loadExtreme() + p)   // remember, so it can be undone
+        Sh.run("cmd activity set-inactive $p true")   // backup command for all 3 modes
         for (c in cmds) {
             val r = Sh.run(c)
             if (r.code != 0 || r.out.contains("Exception") || r.out.contains("Error")) {
@@ -809,9 +806,11 @@ object Engine {
 
     private suspend fun restoreApp(pkg: String) {
         if (!Sh.ok(pkg)) return
+        Sh.run("cmd activity set-inactive $pkg false")
         Sh.run("cmd appops set $pkg RUN_ANY_IN_BACKGROUND default")
         Sh.run("cmd appops set $pkg RUN_IN_BACKGROUND default")
         Sh.run("am set-standby-bucket $pkg active")
+        Store.saveExtreme(Store.loadExtreme() - pkg)
     }
 
     private suspend fun giveUp(a: ManagedApp) {
@@ -841,7 +840,7 @@ object Engine {
         loopJob = scope.launch {
             while (isActive) {
                 try {
-                    withWake { tick(); refreshExt(); killAllCheck() }
+                    withWake { tick(); killAllCheck() }
                     watchdogCheck()
                 } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
                 delay(15_000L)
@@ -851,7 +850,7 @@ object Engine {
 
     fun stopLoop() { loopJob?.cancel(); loopJob = null }
 
-    fun refreshNow() { scope.launch { runCatching { tick(true); refreshExt(true) } } }
+    fun refreshNow() { scope.launch { runCatching { tick(true) } } }
 
     private suspend fun tick(force: Boolean = false) = mutex.withLock {
         refreshShizuku()
@@ -872,7 +871,7 @@ object Engine {
             val alive = a1.pkg in procs
             if (alive != a1.alive) updateApp(a1.pkg) { it.copy(alive = alive) }
             val a = a1.copy(alive = alive)
-            if (ext.value[a.pkg] != null) continue   // frozen/suspended/hidden by someone else: don't touch
+            if (!isAvailable(a.pkg)) continue   // frozen / hidden / removed: leave it alone
             if (a.unmanageable) continue
             if (a.syncUntil > now) continue
             if (a.syncUntil != 0L) {
@@ -881,6 +880,8 @@ object Engine {
                 continue
             }
             if (isProtected(a.pkg)) continue
+            // Extreme was only temporary (schedule / battery rule) or the mode changed: lift it, even after a restart
+            if (a.pkg in Store.loadExtreme() && effectiveMode(a) != Mode.EXTREME) restoreApp(a.pkg)
 
             var ram = a.ramMb
             if (force || ramDue) {
@@ -913,6 +914,7 @@ object Engine {
                 !(mode == Mode.GENTLE && cur.tamed) && !exempt(cur.pkg)) {
                 if (cur.tamed) { handleEscape(cur); continue }
                 val sleepOnly = mode == Mode.GENTLE
+                Sh.run("cmd activity set-inactive ${cur.pkg} true")
                 val r = Sh.run(if (sleepOnly) "am set-standby-bucket ${cur.pkg} restricted" else "am force-stop ${cur.pkg}")
                 updateApp(cur.pkg) { it.copy(tamed = true, tamedAt = System.currentTimeMillis(), appliedMode = mode, ramMb = if (sleepOnly) it.ramMb else 0) }
                 log(cur.pkg, cur.label, "ram", r.code == 0, ram.toString(), cur.ramLimitMb.toString(),
@@ -941,7 +943,7 @@ object Engine {
                     val now = System.currentTimeMillis()
                     for (a0 in apps.value) {
                         val a = apps.value.firstOrNull { it.pkg == a0.pkg } ?: continue
-                        if (a.unmanageable || a.syncUntil > now || isProtected(a.pkg) || ext.value[a.pkg] != null) continue
+                        if (a.unmanageable || a.syncUntil > now || isProtected(a.pkg) || !isAvailable(a.pkg)) continue
                         val mode = effectiveMode(a)
                         if (mode == Mode.GENTLE || exempt(a.pkg)) continue
                         doTame(a, mode, true)
@@ -984,7 +986,7 @@ object Engine {
     private var relRounds = 0
 
     private fun relGroup(): Set<String> = apps.value
-        .filter { !it.unmanageable && it.peakRam > 0 && ext.value[it.pkg] == null && !isProtected(it.pkg) }
+        .filter { !it.unmanageable && it.peakRam > 0 && isAvailable(it.pkg) && !isProtected(it.pkg) }
         .sortedByDescending { it.peakRam }.take(3).map { it.pkg }.toSet()
 
     private suspend fun handleRelentless(a: ManagedApp) {
@@ -1083,50 +1085,11 @@ object Engine {
         app.packageManager.getApplicationLabel(app.packageManager.getApplicationInfo(pkg, 0)).toString()
     }.getOrDefault(pkg)
 
-    // ---------------------------------------------------- frozen / suspended / hidden apps (set by others)
-    suspend fun refreshExt(force: Boolean = false) {
-        val now = System.currentTimeMillis()
-        if (!force && now - lastExt < 60_000L) return
-        lastExt = now
-        val map = HashMap<String, ExtState>()
-        try {
-            for (ai in app.packageManager.getInstalledApplications(0x2000)) {   // MATCH_UNINSTALLED_PACKAGES
-                val st = when {
-                    !ai.enabled -> ExtState.FROZEN
-                    (ai.flags and ApplicationInfo.FLAG_SUSPENDED) != 0 -> ExtState.SUSPENDED
-                    (ai.flags and 0x800000) == 0 -> ExtState.HIDDEN                // FLAG_INSTALLED missing
-                    else -> null
-                }
-                if (st != null) map[ai.packageName] = st
-            }
-        } catch (_: Throwable) {}
-        if (shz.value == ShzState.READY) {
-            val all = Sh.run("pm list packages -u").out.lineSequence().map { it.removePrefix("package:").trim() }.toSet()
-            val vis = Sh.run("pm list packages").out.lineSequence().map { it.removePrefix("package:").trim() }.toSet()
-            for (p in (all - vis).filter { it.isNotEmpty() && Sh.ok(it) && it !in map }.take(40)) map[p] = ExtState.HIDDEN
-        }
-        ext.value = map
-    }
-
-    /** User asked to restore an app that someone else froze / suspended / hid. */
-    fun restoreExt(pkg: String) {
-        scope.launch {
-            mutex.withLock {
-                if (!Sh.ok(pkg) || shz.value != ShzState.READY) return@withLock
-                val st = ext.value[pkg]
-                val cmds = when (st) {
-                    ExtState.FROZEN -> listOf("pm enable --user 0 $pkg")
-                    ExtState.SUSPENDED -> listOf("pm unsuspend --user 0 $pkg")
-                    ExtState.HIDDEN -> listOf("pm unhide --user 0 $pkg", "cmd package install-existing --user 0 $pkg")
-                    else -> emptyList()
-                }
-                var ok = true
-                for (c in cmds) { val r = Sh.run(c); if (r.code != 0 && st != ExtState.HIDDEN) ok = false }
-                log(pkg, labelOf(pkg), "unfreeze", ok)
-                refreshExt(true)
-            }
-        }
-    }
+    /** False for apps that are frozen, suspended, hidden or uninstalled: they are not shown or managed. */
+    fun isAvailable(pkg: String): Boolean = runCatching {
+        val ai = app.packageManager.getApplicationInfo(pkg, 0)
+        ai.enabled && (ai.flags and ApplicationInfo.FLAG_SUSPENDED) == 0
+    }.getOrDefault(false)
 
     // ---------------------------------------------------- new app alert
     fun onNewApp(pkg: String) {
@@ -1178,6 +1141,7 @@ object Engine {
                 for (p in pkgs) {
                     val a = apps.value.firstOrNull { it.pkg == p } ?: continue
                     if (!Sh.ok(p)) continue
+                    Sh.run("cmd activity set-inactive $p false")
                     Sh.run("cmd appops set $p RUN_ANY_IN_BACKGROUND allow")
                     Sh.run("cmd appops set $p RUN_IN_BACKGROUND allow")
                     Sh.run("am set-standby-bucket $p active")
@@ -1698,25 +1662,20 @@ fun ShizukuCard(state: ShzState, onSyncAll: () -> Unit) {
 
 @Composable
 fun AppRow(
-    a: ManagedApp, now: Long, inUse: Boolean, ext: ExtState, selecting: Boolean, checked: Boolean,
+    a: ManagedApp, now: Long, inUse: Boolean, selecting: Boolean, checked: Boolean,
     onClick: () -> Unit, onLong: () -> Unit, menu: @Composable () -> Unit
 ) {
     val st = a.state(now)
     val c = a.mode.color()
-    val frozen = ext != ExtState.NORMAL
-    val counting = st == AppState.RUNNING && !inUse && !frozen && a.bgSince > 0L
+    val counting = st == AppState.RUNNING && !inUse && a.bgSince > 0L
     val pct = if (counting) ((now - a.bgSince) * 100 / (a.timerMin * 60_000L)).toInt().coerceIn(0, 100) else 0
-    val managed = st == AppState.SLEEPING || frozen
-    val doneBranch = st == AppState.SLEEPING && !frozen
+    val managed = st == AppState.SLEEPING
     val bad = st == AppState.UNMANAGEABLE
     val shape = RoundedCornerShape(14.dp)
     val bg = when { checked -> CardSel; managed -> CardManaged; bad -> CardBad; else -> Card }
     val border = when { checked -> Green.copy(alpha = .5f); bad -> Red.copy(alpha = .6f); else -> Line }
-    val statusTxt = when {
-        frozen -> t(when (ext) { ExtState.FROZEN -> "ext_frozen"; ExtState.SUSPENDED -> "ext_susp"; else -> "ext_hidden" })
-        inUse -> t("in_use"); managed -> t("st_ctrl"); a.alive -> t("running"); else -> t("st_stopped")
-    }
-    val statusCol = if (!frozen && (inUse || (a.alive && !managed))) Green else Muted
+    val statusTxt = when { inUse -> t("in_use"); managed -> t("st_ctrl"); a.alive -> t("running"); else -> t("st_stopped") }
+    val statusCol = if (inUse || (a.alive && !managed)) Green else Muted
     val overRam = a.ramLimitMb > 0 && a.ramMb > a.ramLimitMb
     val ramTxt = if (a.ramLimitMb > 0) t("ram_lim", a.ramMb, a.ramLimitMb) else t("ram_now", a.ramMb)
     Box {
@@ -1757,7 +1716,7 @@ fun AppRow(
                     Spacer(Modifier.height(10.dp))
                     Text(t("sync_left", "%d:%02d".format(left / 60, left % 60)), color = Blue, fontSize = 12.sp)
                 }
-                doneBranch -> {
+                managed -> {
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Check, null, tint = Muted, modifier = Modifier.size(16.dp))
@@ -1792,7 +1751,8 @@ fun AppRow(
 @Composable
 fun AppsScreen() {
     val ctx = LocalContext.current
-    val apps by Engine.apps.collectAsState()
+    val allApps by Engine.apps.collectAsState()
+    val apps = allApps.filter { Engine.isAvailable(it.pkg) }
     val shz by Engine.shz.collectAsState()
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -1814,7 +1774,6 @@ fun AppsScreen() {
 
     val nowMs by produceState(System.currentTimeMillis()) { while (true) { delay(1000); value = System.currentTimeMillis() } }
     val fgNow by Engine.fgPkg.collectAsState()
-    val extMap by Engine.ext.collectAsState()
     val pend by Engine.pendingAdd.collectAsState()
     LaunchedEffect(pend) {
         val pk = pend ?: return@LaunchedEffect
@@ -1828,7 +1787,6 @@ fun AppsScreen() {
             "system" -> a.isSystem
             "sleeping" -> a.state(now) == AppState.SLEEPING
             "running" -> a.state(now) == AppState.RUNNING
-            "frozen" -> (extMap[a.pkg] ?: ExtState.NORMAL) != ExtState.NORMAL
             else -> true
         }
     }.let { l -> if (sortBy == "ram") l.sortedByDescending { it.ramMb } else l.sortedBy { it.label.lowercase() } }
@@ -1878,7 +1836,7 @@ fun AppsScreen() {
                                 Icon(Icons.Default.FilterList, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(t("filter"))
                             }
                             DropdownMenu(filterMenu, { filterMenu = false }, modifier = Modifier.background(Card)) {
-                                listOf("all" to "f_all", "installed" to "f_inst", "system" to "f_sys", "sleeping" to "sleeping", "running" to "running", "frozen" to "f_frozen").forEach { (k, lk) ->
+                                listOf("all" to "f_all", "installed" to "f_inst", "system" to "f_sys", "sleeping" to "sleeping", "running" to "running").forEach { (k, lk) ->
                                     DropdownMenuItem({ Text((if (filter == k) "✓ " else "    ") + t(lk)) }, { filter = k; filterMenu = false })
                                 }
                                 HorizontalDivider()
@@ -1892,7 +1850,7 @@ fun AppsScreen() {
                 if (shown.isEmpty()) item { Text(t("no_apps"), color = Muted, modifier = Modifier.padding(24.dp)) }
                 items(shown, key = { it.pkg }) { a ->
                     AppRow(
-                        a, now, a.pkg == fgNow, extMap[a.pkg] ?: ExtState.NORMAL, selecting, a.pkg in selected,
+                        a, now, a.pkg == fgNow, selecting, a.pkg in selected,
                         onClick = {
                             if (selecting) selected = if (a.pkg in selected) selected - a.pkg else selected + a.pkg
                             else sheet = SheetReq(listOf(a), false)
@@ -1907,11 +1865,6 @@ fun AppsScreen() {
                             )
                             DropdownMenuItem({ Text(t("m_info")) }, { openInfo(ctx, a.pkg); menuPkg = null }, leadingIcon = { Icon(Icons.Default.Info, null) })
                             DropdownMenuItem({ Text(t("m_sync")) }, { menuPkg = null; if (requireShz(ctx)) syncFor = listOf(a.pkg) }, leadingIcon = { Icon(Icons.Default.Sync, null) })
-                            if ((extMap[a.pkg] ?: ExtState.NORMAL) != ExtState.NORMAL) DropdownMenuItem(
-                                { Text(t("m_unfreeze")) },
-                                { menuPkg = null; if (requireShz(ctx)) Engine.restoreExt(a.pkg) },
-                                leadingIcon = { Icon(Icons.Default.Replay, null) }
-                            )
                             if (a.unmanageable) DropdownMenuItem({ Text(t("m_retry")) }, { Engine.retry(a.pkg); menuPkg = null }, leadingIcon = { Icon(Icons.Default.Replay, null) })
                             DropdownMenuItem({ Text(t("m_protect")) }, { Engine.protect(a.pkg); menuPkg = null }, leadingIcon = { Icon(Icons.Default.Lock, null) })
                             DropdownMenuItem({ Text(t("m_remove"), color = Red) }, { Engine.remove(a.pkg); menuPkg = null }, leadingIcon = { Icon(Icons.Default.Delete, null, tint = Red) })
@@ -2049,8 +2002,8 @@ data class PickEntry(val pkg: String, val label: String, val system: Boolean)
 
 private fun loadEntries(ctx: Context): List<PickEntry> {
     val pm = ctx.packageManager
-    return pm.getInstalledApplications(0x2000)   // include hidden / removed-for-user apps
-        .filter { it.packageName != ctx.packageName }
+    return pm.getInstalledApplications(0)
+        .filter { it.packageName != ctx.packageName && it.enabled && (it.flags and ApplicationInfo.FLAG_SUSPENDED) == 0 }
         .map {
             PickEntry(
                 it.packageName, pm.getApplicationLabel(it).toString(),
@@ -2062,8 +2015,6 @@ private fun loadEntries(ctx: Context): List<PickEntry> {
 @Composable
 fun AppPicker(title: String, exclude: Set<String>, onDismiss: () -> Unit, onPicked: (List<PickEntry>) -> Unit) {
     val ctx = LocalContext.current
-    val extMap by Engine.ext.collectAsState()
-    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Engine.refreshExt(true) } }
     val all by produceState<List<PickEntry>?>(null) { value = withContext(Dispatchers.IO) { loadEntries(ctx) } }
     var q by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf("installed") }
@@ -2072,7 +2023,6 @@ fun AppPicker(title: String, exclude: Set<String>, onDismiss: () -> Unit, onPick
         it.pkg !in exclude && (q.isBlank() || it.label.contains(q, true) || it.pkg.contains(q, true)) &&
             when (kind) {
                 "installed" -> !it.system; "system" -> it.system
-                "frozen" -> (extMap[it.pkg] ?: ExtState.NORMAL) != ExtState.NORMAL
                 else -> true
             }
     } ?: emptyList()
@@ -2090,7 +2040,7 @@ fun AppPicker(title: String, exclude: Set<String>, onDismiss: () -> Unit, onPick
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
                 )
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("installed" to "f_inst", "system" to "f_sys", "frozen" to "f_frozen", "all" to "f_all").forEach { (k, lk) ->
+                    listOf("installed" to "f_inst", "system" to "f_sys", "all" to "f_all").forEach { (k, lk) ->
                         FilterChip(kind == k, { kind = k }, { Text(t(lk)) }, colors = chipColors())
                     }
                 }
@@ -2098,9 +2048,8 @@ fun AppPicker(title: String, exclude: Set<String>, onDismiss: () -> Unit, onPick
                 else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
                     items(list, key = { it.pkg }) { e ->
                         val locked = Engine.isHardProtected(e.pkg)
-                        val es = extMap[e.pkg] ?: ExtState.NORMAL
                         Row(
-                            Modifier.fillMaxWidth().clickable(enabled = !locked && es == ExtState.NORMAL) { sel = if (e.pkg in sel) sel - e.pkg else sel + e.pkg }
+                            Modifier.fillMaxWidth().clickable(enabled = !locked) { sel = if (e.pkg in sel) sel - e.pkg else sel + e.pkg }
                                 .padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -2111,10 +2060,6 @@ fun AppPicker(title: String, exclude: Set<String>, onDismiss: () -> Unit, onPick
                             Column(Modifier.weight(1f)) {
                                 Text(e.label, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (locked) Muted else TextMain)
                                 Text(if (locked) t("locked") else e.pkg, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            if (es != ExtState.NORMAL) {
-                                Tag(t(when (es) { ExtState.FROZEN -> "ext_frozen"; ExtState.SUSPENDED -> "ext_susp"; else -> "ext_hidden" }), Muted)
-                                TextButton({ if (requireShz(ctx)) Engine.restoreExt(e.pkg) }) { Text(t("m_unfreeze"), fontSize = 11.sp) }
                             }
                         }
                     }
