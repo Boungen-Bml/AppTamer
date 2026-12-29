@@ -34,3 +34,5 @@ If you're not sure, you can download our file, go to this website, upload it, an
 
 VirusTotal
 https://www.virustotal.com/gui/home/upload
+
+You don't need to turn off Play Protect. This warning appears because this app isn't listed on the Google Play Store—it's only available on GitHub. Download it only from my official GitHub page. If you trust it, tap More details, then Install anyway. Keep Play Protect on.
